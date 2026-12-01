@@ -1,0 +1,19 @@
+[project]
+name = "youtube-trending-data-pipeline"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "boto3>=1.44.15",
+    "kaggle>=2.2.5",
+    "kagglehub>=1.0.3",
+    "numpy>=2.4.6",
+    "pandas>=3.1.2",
+    "pyarrow>=26.0.1",
+    "python-dotenv>=1.2.4",
+    "requests>=2.34.2",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["youtube_pipeline"]
