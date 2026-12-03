@@ -1,0 +1,31 @@
+{
+	"Version": "2012-10-17",
+	"Statement": [
+		{
+			"Sid": "ListBuckets",
+			"Effect": "Allow",
+			"Action": "s3:ListBucket",
+			"Resource": [
+				"arn:aws:s3:::yt-trending-de-bronze-ap-south-1-dev",
+				"arn:aws:s3:::yt-trending-de-silver-ap-south-1-dev",
+				"arn:aws:s3:::yt-trending-de-gold-ap-south-1-dev",
+				"arn:aws:s3:::yt-trending-de-scripts-ap-south-1-dev"
+			]
+		},
+		{
+			"Sid": "ManageObjects",
+			"Effect": "Allow",
+			"Action": [
+				"s3:GetObject",
+				"s3:PutObject",
+				"s3:DeleteObject"
+			],
+			"Resource": [
+				"arn:aws:s3:::yt-trending-de-bronze-ap-south-1-dev/*",
+				"arn:aws:s3:::yt-trending-de-silver-ap-south-1-dev/*",
+				"arn:aws:s3:::yt-trending-de-gold-ap-south-1-dev/*",
+				"arn:aws:s3:::yt-trending-de-scripts-ap-south-1-dev/*"
+			]
+		}
+	]
+}
