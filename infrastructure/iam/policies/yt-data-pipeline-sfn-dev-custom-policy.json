@@ -1,0 +1,28 @@
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": "lambda:InvokeFunction",
+            "Resource": [
+                "arn:aws:lambda:ap-south-1:044408705251:function:yt-data-pipeline-yt-api-ingestion-dev",
+                "arn:aws:lambda:ap-south-1:044408705251:function:yt-data-pipeline-dq-check-dev"
+            ]
+        },
+        {
+            "Effect": "Allow",
+            "Action": [
+                "glue:StartJobRun",
+                "glue:GetJobRun",
+                "glue:GetJobRuns",
+                "glue:BatchStopJobRun"
+            ],
+            "Resource": "*"
+        },
+        {
+            "Effect": "Allow",
+            "Action": "sns:Publish",
+            "Resource": "arn:aws:sns:ap-south-1:044408705251:yt-data-pipeline-alerts-dev"
+        }
+    ]
+}

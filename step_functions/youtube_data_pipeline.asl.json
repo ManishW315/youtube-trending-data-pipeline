@@ -1,0 +1,259 @@
+{
+  "Comment": "YouTube Data Pipeline — Full orchestration via Step Functions. Replaces manual execution of individual jobs.",
+  "StartAt": "IngestYouTubeAPIData",
+  "States": {
+    "IngestYouTubeAPIData": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "arn:aws:lambda:ap-south-1:044408705251:function:yt-data-pipeline-yt-api-ingestion-dev",
+        "Payload": {
+          "triggered_by": "step_functions",
+          "execution_id.$": "$$.Execution.Id"
+        }
+      },
+      "ResultPath": "$.ingestion_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 30,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "NotifyIngestionFailure",
+          "ResultPath": "$.error"
+        }
+      ],
+      "Next": "WaitForS3Consistency"
+    },
+    "WaitForS3Consistency": {
+      "Type": "Wait",
+      "Seconds": 10,
+      "Comment": "Brief wait to ensure S3 eventual consistency for newly written objects",
+      "Next": "BronzeToSilverProcess"
+    },
+    "BronzeToSilverProcess": {
+      "Type": "Parallel",
+      "Comment": "Run reference data transform and statistics ETL in parallel",
+      "Branches": [
+        {
+          "StartAt": "RunBronzeToSilverAPI",
+          "States": {
+            "RunBronzeToSilverAPI": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::glue:startJobRun",
+              "Parameters": {
+                "JobName": "bronze_to_silver_api",
+                "Arguments": {
+                  "--bronze_database": "yt_data_pipeline_bronze_dev",
+                  "--bronze_reference_table": "bronze_api_raw_statistics_reference_data",
+                  "--bronze_statistics_table": "bronze_api_raw_statistics",
+                  "--silver_bucket": "yt-trending-de-silver-ap-south-1-dev",
+                  "--silver_database": "yt_data_pipeline_silver_dev",
+                  "--silver_reference_table": "silver_api_raw_statistics_reference_data",
+                  "--silver_statistics_table": "silver_api_raw_statistics"
+                }
+              },
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "RunBronzeToSilverGlueStatic",
+          "States": {
+            "RunBronzeToSilverGlueStatic": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::glue:startJobRun.sync",
+              "Parameters": {
+                "JobName": "bronze_to_silver_static",
+                "Arguments": {
+                  "--bronze_database": "yt_data_pipeline_bronze_dev",
+                  "--bronze_reference_table": "bronze_raw_statistics_reference_data",
+                  "--bronze_statistics_table": "bronze_raw_statistics",
+                  "--silver_bucket": "yt-trending-de-silver-ap-south-1-dev",
+                  "--silver_database": "yt_data_pipeline_silver_dev",
+                  "--silver_reference_table": "silver_raw_statistics_reference_data",
+                  "--silver_statistics_table": "silver_raw_statistics"
+                }
+              },
+              "ResultPath": "$.glue_bronze_silver_result",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "IntervalSeconds": 60,
+                  "MaxAttempts": 2,
+                  "BackoffRate": 2
+                }
+              ],
+              "End": true
+            }
+          }
+        }
+      ],
+      "ResultPath": "$.parallel_results",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "NotifyTransformFailure",
+          "ResultPath": "$.error"
+        }
+      ],
+      "Next": "RunDataQualityChecks"
+    },
+    "RunDataQualityChecks": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "arn:aws:lambda:ap-south-1:044408705251:function:yt-data-pipeline-dq-check-dev",
+        "Payload": {
+          "layer": "silver",
+          "database": "yt_data_pipeline_silver_dev",
+          "tables": [
+            "silver_raw_statistics",
+            "silver_raw_statistics_reference_data",
+            "silver_api_raw_statistics",
+            "silver_api_raw_statistics_reference_data"
+          ]
+        }
+      },
+      "ResultPath": "$.dq_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "IntervalSeconds": 15,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "EvaluateDataQuality"
+    },
+    "EvaluateDataQuality": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.dq_result.Payload.quality_passed",
+          "BooleanEquals": true,
+          "Next": "RunSilverToGoldAnalytics"
+        }
+      ],
+      "Default": "NotifyDQFailure"
+    },
+    "RunSilverToGoldAnalytics": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "silver_to_gold_analytics",
+        "Arguments": {
+          "--silver_database": "yt_data_pipeline_silver_dev",
+          "--api_reference_table": "silver_api_raw_statistics_reference_data",
+          "--api_stats_table": "silver_api_raw_statistics",
+          "--static_reference_table": "silver_raw_statistics_reference_data",
+          "--static_stats_table": "silver_raw_statistics",
+          "--gold_bucket": "yt-trending-de-gold-ap-south-1-dev",
+          "--gold_database": "yt_data_pipeline_gold_dev"
+        }
+      },
+      "ResultPath": "$.glue_gold_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "IntervalSeconds": 60,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "NotifyGoldFailure",
+          "ResultPath": "$.error"
+        }
+      ],
+      "Next": "NotifySuccess"
+    },
+    "NotifySuccess": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:ap-south-1:044408705251:yt-data-pipeline-alerts-dev",
+        "Subject": "[YT Pipeline] Pipeline completed successfully",
+        "Message.$": "$"
+      },
+      "Next": "PipelineSuccess"
+    },
+    "PipelineSuccess": {
+      "Type": "Succeed"
+    },
+    "NotifyIngestionFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:ap-south-1:044408705251:yt-data-pipeline-alerts-dev",
+        "Subject": "[YT Pipeline] FAILURE — Ingestion step failed",
+        "Message.$": "$"
+      },
+      "Next": "IngestionFailure"
+    },
+    "IngestionFailure": {
+      "Type": "Fail"
+    },
+    "NotifyTransformFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:ap-south-1:044408705251:yt-data-pipeline-alerts-dev",
+        "Subject": "[YT Pipeline] FAILURE — Transform step failed",
+        "Message.$": "$"
+      },
+      "Next": "SilverLayerTransformationFailure"
+    },
+    "SilverLayerTransformationFailure": {
+      "Type": "Fail"
+    },
+    "NotifyDQFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:ap-south-1:044408705251:yt-data-pipeline-alerts-dev",
+        "Subject": "[YT Pipeline] WARNING — Data quality checks failed",
+        "Message.$": "$"
+      },
+      "Next": "DQFailure"
+    },
+    "DQFailure": {
+      "Type": "Fail"
+    },
+    "NotifyGoldFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:ap-south-1:044408705251:yt-data-pipeline-alerts-dev",
+        "Subject": "[YT Pipeline] FAILURE — Gold aggregation failed",
+        "Message.$": "$"
+      },
+      "Next": "GoldLayerTransformationFail"
+    },
+    "GoldLayerTransformationFail": {
+      "Type": "Fail"
+    }
+  }
+}
