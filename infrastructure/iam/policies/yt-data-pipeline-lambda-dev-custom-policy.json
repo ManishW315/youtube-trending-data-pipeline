@@ -2,18 +2,20 @@
 	"Version": "2012-10-17",
 	"Statement": [
 		{
-			"Sid": "ListBronzeAndSilverBuckets",
+			"Sid": "S3ListAccess",
 			"Effect": "Allow",
 			"Action": [
-				"s3:ListBucket"
+				"s3:ListBucket",
+				"s3:GetBucketLocation"
 			],
 			"Resource": [
 				"arn:aws:s3:::yt-trending-de-bronze-ap-south-1-dev",
-				"arn:aws:s3:::yt-trending-de-silver-ap-south-1-dev"
+				"arn:aws:s3:::yt-trending-de-silver-ap-south-1-dev",
+				"arn:aws:s3:::yt-trending-de-athena-query-result-dev"
 			]
 		},
 		{
-			"Sid": "ReadWriteBronzeAndSilverBucket",
+			"Sid": "S3ReadWriteAccess",
 			"Effect": "Allow",
 			"Action": [
 				"s3:GetObject",
@@ -21,7 +23,8 @@
 			],
 			"Resource": [
 				"arn:aws:s3:::yt-trending-de-bronze-ap-south-1-dev/*",
-				"arn:aws:s3:::yt-trending-de-silver-ap-south-1-dev/*"
+				"arn:aws:s3:::yt-trending-de-silver-ap-south-1-dev/*",
+				"arn:aws:s3:::yt-trending-de-athena-query-result-dev/*"
 			]
 		},
 		{
@@ -43,8 +46,10 @@
 			"Effect": "Allow",
 			"Action": [
 				"athena:StartQueryExecution",
+				"athena:StopQueryExecution",
 				"athena:GetQueryExecution",
-				"athena:GetQueryResults"
+				"athena:GetQueryResults",
+				"athena:GetWorkGroup"
 			],
 			"Resource": "*"
 		},
